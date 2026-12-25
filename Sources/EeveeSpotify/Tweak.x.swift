@@ -180,6 +180,31 @@ func eeveeEnvFlag(_ name: String) -> Bool {
     return s == "1" || s == "true" || s == "yes" || s == "y"
 }
 
+// Chroma (spotifyglass.dylib, loaded in the same process in combined IPAs)
+// redraws Spotify's UI itself, so Eevee's visual mods - Liquid Glass,
+// AMOLED/accent theme swaps, Home declutter/gradient, custom tabs,
+// artist/playlist hides, dark popups and the karaoke overlay - stand
+// down when it is present instead of overriding its look. Functional
+// patching (premium, lyrics providers, downloads, SponsorBlock) is
+// unaffected. EEVEE_FORCE_VISUAL_MODS=1 overrides the detection;
+// EEVEE_NO_VISUAL_MODS=1 disables the visual mods everywhere.
+let visualModsEnabled: Bool = {
+    if eeveeEnvFlag("EEVEE_NO_VISUAL_MODS") {
+        writeDebugLog("[INIT] Visual mods disabled via EEVEE_NO_VISUAL_MODS")
+        return false
+    }
+    if eeveeEnvFlag("EEVEE_FORCE_VISUAL_MODS") {
+        writeDebugLog("[INIT] Visual mods forced via EEVEE_FORCE_VISUAL_MODS")
+        return true
+    }
+    let chromaLoaded = NSClassFromString("SGPage") != nil
+        || NSClassFromString("SGAccountPageController") != nil
+    if chromaLoaded {
+        writeDebugLog("[INIT] Chroma detected (SGPage): Eevee visual mods disabled so they do not override Chroma")
+    }
+    return !chromaLoaded
+}()
+
 // Swift global initialization runs once, even if Orion reinitializes the tweak.
 // The main queue runs after dylib constructors, avoiding a false startup failure
 // when Pixie is initialized after Eevee in the same process.
@@ -231,16 +256,20 @@ struct EeveeSpotify: Tweak {
         activateNebulaAttributes()
 
         activateTelemetryBlock()
-        activateTheme()
-        activateLiquidGlass()
+        if visualModsEnabled {
+            activateTheme()
+            activateLiquidGlass()
+        }
         activatePlayerGestures()
         activatePlayerHaptics()
         activateSpeedPitch()
-        activateHomeDeclutter()
-        activateGlassCustomTabs()
-        activateHomeGradient()
-        activateArtistHides()
-        activatePlaylistHides()
+        if visualModsEnabled {
+            activateHomeDeclutter()
+            activateGlassCustomTabs()
+            activateHomeGradient()
+            activateArtistHides()
+            activatePlaylistHides()
+        }
         if UserDefaults.patchType.isPatching,
            NSClassFromString(LocalPlaylistDownloadHeaderHook.targetName) != nil {
             LocalPlaylistDownloadGroup().activate()
@@ -416,7 +445,7 @@ struct EeveeSpotify: Tweak {
             TrueShuffleHook.install()
             activateEeveeProbes()
             activateSponsorBlock()
-            activateKaraokeHooks()
+            if visualModsEnabled { activateKaraokeHooks() }
             return
         }
 
@@ -426,7 +455,7 @@ struct EeveeSpotify: Tweak {
             InstgramDestinationGroup().activate()
         }
         
-        if UserDefaults.darkPopUps {
+        if UserDefaults.darkPopUps, visualModsEnabled {
             DarkPopUps().activate()
         }
         
@@ -459,6 +488,6 @@ struct EeveeSpotify: Tweak {
 
         activateEeveeProbes()
         activateSponsorBlock()
-        activateKaraokeHooks()
+        if visualModsEnabled { activateKaraokeHooks() }
     }
 }
