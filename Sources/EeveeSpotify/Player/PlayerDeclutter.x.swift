@@ -242,6 +242,86 @@ class PlayerLyricsPreviewHook: ClassHook<UIView> {
     }
 }
 
+// Temporary diagnostic probe (EEVEE_PROBE_PLAYER=1): logs every item in the
+// player controls/footer/info rows once - class, accessibility identifiers,
+// labels and button titles - so unidentified buttons (e.g. the spatial
+// audio icon, which has no accessibilityIdentifier in the binary) can be
+// recognized on-device before a hide setting is added for them.
+struct PlayerRowProbeGroup: HookGroup {}
+
+private enum PlayerRowProbe {
+    static var logged = Set<String>()
+
+    static func describe(_ unit: UIViewController, _ label: String) {
+        for (index, item) in PlayerDeclutter.row(in: unit).enumerated() {
+            var notes = [String]()
+            var queue: [UIView] = [item]
+            while !queue.isEmpty {
+                let view = queue.removeFirst()
+                if let id = view.accessibilityIdentifier, !id.isEmpty {
+                    notes.append("id:\(id)")
+                }
+                if let button = view as? UIButton, let title = button.currentTitle, !title.isEmpty {
+                    notes.append("title:\(title)")
+                }
+                if let label = view.accessibilityLabel, !label.isEmpty {
+                    notes.append("label:\(label)")
+                }
+                if let imageView = view as? UIImageView, let image = imageView.image {
+                    notes.append("image:\(image)")
+                }
+                queue += view.subviews
+            }
+            let signature = "\(label)[\(index)] \(NSStringFromClass(type(of: item))) \(notes.joined(separator: " "))"
+            if logged.insert(signature).inserted {
+                writeDebugLog("[PlayerProbe] \(signature)")
+            }
+        }
+    }
+}
+
+class PlayerControlsProbeHook: ClassHook<UIViewController> {
+    typealias Group = PlayerRowProbeGroup
+    static let targetName = "_TtC20NowPlaying_ModesImpl28PlaybackControlsElementsUnit"
+
+    func viewDidLayoutSubviews() {
+        orig.viewDidLayoutSubviews()
+        PlayerRowProbe.describe(target, "controls")
+    }
+}
+
+class PlayerFooterProbeHook: ClassHook<UIViewController> {
+    typealias Group = PlayerRowProbeGroup
+    static let targetName = "_TtC20NowPlaying_ModesImpl18FooterElementsUnit"
+
+    func viewDidLayoutSubviews() {
+        orig.viewDidLayoutSubviews()
+        PlayerRowProbe.describe(target, "footer")
+    }
+}
+
+class PlayerInfoProbeHook: ClassHook<UIViewController> {
+    typealias Group = PlayerRowProbeGroup
+    static let targetName = "_TtC20NowPlaying_ModesImpl23InformationElementsUnit"
+
+    func viewDidLayoutSubviews() {
+        orig.viewDidLayoutSubviews()
+        PlayerRowProbe.describe(target, "info")
+    }
+}
+
+func activatePlayerRowProbe() {
+    guard eeveeEnvFlag("EEVEE_PROBE_PLAYER") else { return }
+    let classes = [PlayerControlsProbeHook.targetName, PlayerFooterProbeHook.targetName, PlayerInfoProbeHook.targetName]
+    let missing = classes.filter { NSClassFromString($0) == nil }
+    guard missing.isEmpty else {
+        writeDebugLog("[PlayerProbe] Skipped: missing \(missing.joined(separator: ", "))")
+        return
+    }
+    PlayerRowProbeGroup().activate()
+    writeDebugLog("[PlayerProbe] Active: open the player; row items are logged once each in the Eevee log")
+}
+
 func activatePlayerDeclutter() {
     let hidden = PlayerDeclutter.hidden
     guard !hidden.isEmpty else { return }

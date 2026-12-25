@@ -251,6 +251,9 @@ struct EeveeSpotify: Tweak {
         // Local-only premium force; independent of patching, so premium UI survives everything else being off.
         activateEeveePremiumForce()
 
+        // Opt-in diagnostic (EEVEE_PROBE_PLAYER=1): logs player row items once each.
+        activatePlayerRowProbe()
+
         // Must run before Spotify issues its first attributes request, which it
         // does within a second of launch.
         activateNebulaAttributes()
